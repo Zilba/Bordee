@@ -73,9 +73,9 @@ const Water = (() => {
   gl.bindAttribLocation(program, 0, 'p');
   gl.vertexAttribPointer(gl.getAttribLocation(program, 'p'), 2, gl.FLOAT, false, 0, 0);
   const at = (name) => gl.getUniformLocation(program, name);
-  let quality = QUALITY;
   const u = { res: at('res'), cam: at('cam'), wind: at('wind'), scale: at('scale'), time: at('time'), danger: at('danger'), storm: at('storm') };
   const QUALITY = 0.75; // la mer supporte bien une définition réduite
+  let quality = QUALITY;
 
   return {
     ok: true,
