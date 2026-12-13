@@ -10,13 +10,48 @@ const shoot = (side, offset = 0) => { if (sailing()) Link.send({ k: 'fire', side
 // event.code désigne la position des touches : ZQSD sur AZERTY, WASD sur QWERTY.
 
 const keys = new Set();
-const pointer = { x: 0, y: 0, mouse: false, touch: null };
+const pointer = { x: 0, y: 0, mouse: false, aim: null }; // aim : doigt qui vise, à droite de l'écran
+// Manche tactile : apparaît sous le pouce gauche. held : cap gardé quand on lève le doigt.
+const stick = { id: null, x: 0, y: 0, a: 0, pull: 0, held: null };
 let spying = false;
 const down = (...codes) => codes.some((c) => keys.has(c));
 const ORDER_KEYS = { Digit1: 'salve', Digit2: 'charge', Digit3: 'garde', Numpad1: 'salve', Numpad2: 'charge', Numpad3: 'garde' };
 const AMMO_KEYS = { Digit1: 0, Digit2: 1, Digit3: 2, Numpad1: 0, Numpad2: 1, Numpad3: 2 };
 
-function releaseAll() { keys.clear(); pointer.touch = null; spying = false; }
+function releaseAll() {
+  keys.clear();
+  spying = false;
+  pointer.aim = null;
+  Object.assign(stick, { id: null, pull: 0, held: null });
+  showStick();
+}
+
+const STICK_REACH = 46;
+function showStick() {
+  const el = $('stick');
+  el.hidden = stick.id === null && stick.held === null;
+  el.classList.toggle('held', stick.id === null);
+  el.style.left = `${stick.x}px`;
+  el.style.top = `${stick.y}px`;
+  const a = stick.pull ? stick.a : stick.held || 0;
+  const d = stick.pull || (stick.held !== null ? 1 : 0);
+  $('stick-knob').style.transform = `translate(${Math.cos(a) * d * STICK_REACH}px, ${Math.sin(a) * d * STICK_REACH}px)`;
+}
+
+// Premier contact : l'affichage passe en version tactile
+function goTouch() {
+  if (isTouch()) return;
+  document.body.classList.add('touch');
+  resize();
+}
+
+// Un bouton réagit dès que le doigt se pose, même si un autre doigt tient déjà la barre
+// (dans ce cas, les navigateurs n'envoient pas de clic)
+function press(el, act) {
+  el.addEventListener('pointerdown', (e) => { if (e.pointerType === 'touch' && !el.disabled) { goTouch(); act(); } });
+  el.addEventListener('touchend', (e) => e.preventDefault()); // pas de second clic
+  el.addEventListener('click', act);
+}
 
 window.addEventListener('keydown', (e) => {
   if (e.ctrlKey || e.metaKey || e.altKey || G.mode === 'menu' || e.target.tagName === 'INPUT') return;
@@ -49,15 +84,22 @@ window.addEventListener('keyup', (e) => { keys.delete(e.code); if (e.code === 'K
 window.addEventListener('blur', () => { releaseAll(); if (!G.online && G.mode === 'sea' && !overlay) togglePause(); });
 
 canvas.addEventListener('pointermove', (e) => {
-  if (e.pointerType === 'touch') {
-    if (pointer.touch === e.pointerId) { pointer.x = e.clientX; pointer.y = e.clientY; }
-  } else Object.assign(pointer, { x: e.clientX, y: e.clientY, mouse: true });
+  if (e.pointerType !== 'touch') { Object.assign(pointer, { x: e.clientX, y: e.clientY, mouse: true }); return; }
+  if (pointer.aim === e.pointerId) { pointer.x = e.clientX; pointer.y = e.clientY; }
+  if (stick.id !== e.pointerId) return;
+  const dx = e.clientX - stick.x;
+  const dy = e.clientY - stick.y;
+  stick.pull = Math.min(1, Math.hypot(dx, dy) / STICK_REACH);
+  if (stick.pull > 0.3) stick.a = Math.atan2(dy, dx); else stick.pull = 0;
+  showStick();
 });
 canvas.addEventListener('pointerdown', (e) => {
   if (!sailing()) return;
   if (e.pointerType === 'touch') {
-    document.body.classList.add('touch');
-    Object.assign(pointer, { mouse: false, touch: e.pointerId, x: e.clientX, y: e.clientY });
+    goTouch();
+    pointer.mouse = false;
+    if (stick.id === null && e.clientX < view.w * 0.5) { Object.assign(stick, { id: e.pointerId, x: e.clientX, y: e.clientY, pull: 0 }); showStick(); }
+    else if (pointer.aim === null) Object.assign(pointer, { aim: e.pointerId, x: e.clientX, y: e.clientY });
     return;
   }
   Object.assign(pointer, { x: e.clientX, y: e.clientY, mouse: true });
@@ -67,23 +109,37 @@ canvas.addEventListener('pointerdown', (e) => {
 });
 for (const type of ['pointerup', 'pointercancel']) {
   window.addEventListener(type, (e) => {
-    if (e.pointerId === pointer.touch) pointer.touch = null;
+    if (e.pointerType === 'touch' && e.pointerId === stick.id) { // lever le doigt garde le cap, un simple appui arrête
+      if (type === 'pointerup' || stick.pull) stick.held = stick.pull ? stick.a : null;
+      Object.assign(stick, { id: null, pull: 0 });
+      showStick();
+      if (stick.held !== null && !stick.told) { stick.told = true; toast('Cap gardé. Touchez la mer à gauche pour ralentir.'); }
+    }
+    if (e.pointerType === 'touch' && e.pointerId === pointer.aim) {
+      const a = currentAim();
+      pointer.aim = null;
+      if (a && type === 'pointerup') shoot(a.side, a.offset);
+    }
     if (e.pointerType !== 'touch' && e.button === 2) spying = false;
   });
 }
 canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 canvas.addEventListener('wheel', (e) => { view.user = clamp(view.user * (e.deltaY > 0 ? 0.92 : 1.08), 0.7, 1.9); }, { passive: true });
-if (window.matchMedia('(pointer: coarse)').matches) document.body.classList.add('touch');
+if (window.matchMedia('(pointer: coarse)').matches) goTouch();
+document.addEventListener('gesturestart', (e) => e.preventDefault()); // pas de zoom de page sur iPhone
 
-$('fire-left').addEventListener('pointerdown', () => shoot(-1));
-$('fire-right').addEventListener('pointerdown', () => shoot(1));
-$('spy').addEventListener('click', () => { if (G.mode === 'sea') spying = !spying; });
-$('song-button').addEventListener('click', singSong);
-$('map-button').addEventListener('click', () => toggleMap());
-$('action').addEventListener('click', action);
-$('mend').addEventListener('click', mend);
-document.querySelectorAll('[data-ammo]').forEach((el) => el.addEventListener('click', () => setAmmo(Number(el.dataset.ammo))));
-document.querySelectorAll('[data-order]').forEach((el) => el.addEventListener('click', () => giveOrder(el.dataset.order)));
+$('fire-left').addEventListener('pointerdown', () => shoot(-1, isTouch() ? (assist(-1) ?? 0) : 0));
+$('fire-right').addEventListener('pointerdown', () => shoot(1, isTouch() ? (assist(1) ?? 0) : 0));
+press($('spy'), () => { if (G.mode === 'sea') spying = !spying; });
+press($('song-button'), singSong);
+press($('map-button'), () => toggleMap());
+press($('map'), () => toggleMap());
+press($('action'), action);
+press($('mend'), mend);
+$('status').addEventListener('click', () => { if (isTouch()) $('status').classList.toggle('open'); });
+$('pause-song').addEventListener('click', () => { togglePause(); singSong(); });
+document.querySelectorAll('[data-ammo]').forEach((el) => press(el, () => setAmmo(Number(el.dataset.ammo))));
+document.querySelectorAll('[data-order]').forEach((el) => press(el, () => giveOrder(el.dataset.order)));
 
 function setAmmo(n) { G.ammo = n; Link.send({ k: 'ammo', n }); }
 function giveOrder(order) { Link.send({ k: 'order', order }); Sound.order(); }
@@ -104,19 +160,32 @@ function action() { Link.send({ k: 'action' }); }
 
 // La souris choisit le bord et oriente les canons, dans la limite de leur débattement
 function currentAim() {
-  if (!pointer.mouse) return null;
+  if (!pointer.mouse && pointer.aim === null) return null;
   const p = G.player;
   const a = angleTo(p, toWorld(pointer.x, pointer.y));
   const side = angleDiff(a, p.h) >= 0 ? 1 : -1;
   return { side, offset: clamp(angleDiff(a, p.h + (side * Math.PI) / 2), -AIM_ARC, AIM_ARC) };
 }
 
+// Au doigt, les boutons de bordée visent le navire à portée le plus proche. null : rien de ce côté.
+function assist(side) {
+  const p = G.player;
+  let best = null;
+  let near = BALL_RANGE * AMMO[G.ammo].range;
+  for (const s of G.ships) {
+    const d = dist(s, p);
+    if (s === p || s.safe || s.captured || d >= near) continue;
+    const t = d / BALL_SPEED;
+    const off = angleDiff(angleTo(p, { x: s.x + Math.cos(s.h) * s.v * t, y: s.y + Math.sin(s.h) * s.v * t }), p.h + (side * Math.PI) / 2);
+    if (Math.abs(off) < AIM_ARC + 0.08) { best = clamp(off, -AIM_ARC, AIM_ARC); near = d; }
+  }
+  return best;
+}
+
 function readInput() {
   if (!sailing()) return { turn: 0, thrust: 0 };
-  if (pointer.touch !== null) { // au doigt, le navire suit le point touché
-    const want = angleTo(G.player, toWorld(pointer.x, pointer.y));
-    return { turn: clamp(angleDiff(want, G.player.h) * 2, -1, 1), thrust: 1 };
-  }
+  const want = stick.pull ? stick.a : stick.held;
+  if (want !== null) return { turn: clamp(angleDiff(want, G.player.h) * 2, -1, 1), thrust: 1 };
   return {
     turn: (down('KeyD', 'ArrowRight') ? 1 : 0) - (down('KeyA', 'ArrowLeft') ? 1 : 0),
     thrust: down('KeyW', 'ArrowUp') ? 1 : down('KeyS', 'ArrowDown') ? -1 : 0,
@@ -138,6 +207,7 @@ function spyTarget() {
 function updateSpy(dt) {
   if (!spying) return null;
   const s = spyTarget();
+  if (!s && isTouch()) { spying = false; toast('Aucune voile inconnue à portée.'); return null; }
   if (s && !s.known) {
     s.scan += dt / 1.1;
     if (s.scan >= 1) { s.scan = 0; Link.send({ k: 'spy', id: s.id }); }
@@ -204,6 +274,9 @@ function toggleMap() {
 }
 
 function renderChart() {
+  const talk = rumours();
+  setText('map-rumours', talk);
+  $('map-news').hidden = !talk;
   drawMap($('big-map'), true);
   $('captains').hidden = !G.online;
   $('captain-list').replaceChildren(...G.captains.slice(0, 12).map((c) => {
@@ -244,7 +317,7 @@ const contractText = (c) => `${c.name}, ${SHIPS[c.tier].name.toLowerCase()} pira
 
 let toastTimer = 0;
 function toast(text) {
-  $('toast').textContent = text;
+  $('toast').textContent = isTouch() ? text.replace(/ \([A-Z]\)/g, '') : text; // sans les touches du clavier
   $('toast').classList.add('show');
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => $('toast').classList.remove('show'), 3800);
@@ -299,6 +372,7 @@ function updateHud() {
   [['left', 0], ['right', 1]].forEach(([id, i]) => {
     const full = p.reload[i] <= 0;
     $(`fire-${id}`).classList.toggle('ready', full);
+    $(`fire-${id}`).classList.toggle('aligned', isTouch() && sailing() && assist(i ? 1 : -1) !== null);
     setBar(`reload-${id}`, full ? 1 : 1 - p.reload[i] / (p.reloadMax || RELOAD));
   });
   document.querySelectorAll('[data-ammo]').forEach((el) => el.setAttribute('aria-pressed', String(Number(el.dataset.ammo) === G.ammo)));
@@ -345,7 +419,7 @@ Events.boardStart = () => {
   document.body.classList.add('boarding');
 };
 Events.boardEnd = () => { $('board').hidden = true; document.body.classList.remove('boarding'); };
-$('retreat').addEventListener('click', () => Link.send({ k: 'retreat' }));
+press($('retreat'), () => Link.send({ k: 'retreat' }));
 
 // --- Prise ---
 
@@ -409,8 +483,16 @@ function offer(list, title, detail, buttons) {
 
 // La liste est refaite à chaque changement, mais jamais pendant un clic
 let pressing = false;
-$('offers').addEventListener('pointerdown', () => { pressing = true; });
-window.addEventListener('pointerup', () => setTimeout(() => { if (pressing) { pressing = false; if (G.port) renderPort(); } }, 0));
+let pressTimer = 0;
+const endPress = (delay) => {
+  clearTimeout(pressTimer);
+  pressTimer = setTimeout(() => { if (pressing) { pressing = false; if (G.port) renderPort(); } }, delay);
+};
+$('offers').addEventListener('pointerdown', () => { clearTimeout(pressTimer); pressing = true; });
+// Au doigt, le clic arrive un peu après le lever ; et faire défiler la liste annule l'appui
+window.addEventListener('pointerup', (e) => endPress(e.pointerType === 'touch' ? 400 : 0));
+window.addEventListener('pointercancel', () => endPress(0));
+$('offers').addEventListener('click', () => endPress(0));
 
 function renderPort() {
   if (pressing) return;
@@ -643,6 +725,22 @@ $('new').addEventListener('click', () => {
   Link.startSolo(null);
   toast('Une voile au loin ? Observez-la à la longue-vue avant de vous approcher.');
 });
+// Plein écran, quand l'appareil le permet (pas sur iPhone)
+$('fullscreen').hidden = !document.fullscreenEnabled;
+$('fullscreen').addEventListener('click', () => { if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen().catch(() => {}); });
+
+// L'écran ne s'éteint pas en pleine partie
+let awake = null;
+async function keepAwake() {
+  if (awake || G.mode === 'menu' || document.hidden || !navigator.wakeLock) return;
+  try {
+    awake = await navigator.wakeLock.request('screen');
+    awake.addEventListener('release', () => { awake = null; });
+  } catch { /* batterie faible ou refus */ }
+}
+window.addEventListener('pointerup', keepAwake);
+document.addEventListener('visibilitychange', keepAwake);
+
 $('resume').addEventListener('click', togglePause);
 $('pause-button').addEventListener('click', togglePause);
 $('close-map').addEventListener('click', () => toggleMap());
@@ -676,7 +774,19 @@ if (window.speechSynthesis) speechSynthesis.getVoices(); // lance le chargement 
 
 let last = performance.now();
 let mapTimer = 0;
+let pace = 16;    // durée moyenne d'une image, en millisecondes
+let nextTune = 0;
+function tune(now, spent) { // un appareil qui peine dessine moins finement
+  if (spent < 250) pace += (spent - pace) * 0.02;
+  if (pace < 40 || now < nextTune || view.quality <= 0.5) return;
+  view.quality -= 0.2;
+  pace = 16;
+  nextTune = now + 4000;
+  resize();
+}
+
 function frame(now) {
+  if (G.player) tune(now, now - last);
   const dt = Math.min(0.05, (now - last) / 1000);
   last = now;
   let spied = null;

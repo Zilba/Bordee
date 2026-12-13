@@ -73,21 +73,23 @@ const Water = (() => {
   gl.bindAttribLocation(program, 0, 'p');
   gl.vertexAttribPointer(gl.getAttribLocation(program, 'p'), 2, gl.FLOAT, false, 0, 0);
   const at = (name) => gl.getUniformLocation(program, name);
+  let quality = QUALITY;
   const u = { res: at('res'), cam: at('cam'), wind: at('wind'), scale: at('scale'), time: at('time'), danger: at('danger'), storm: at('storm') };
   const QUALITY = 0.75; // la mer supporte bien une définition réduite
 
   return {
     ok: true,
-    resize(w, h) {
-      canvas.width = Math.round(w * QUALITY);
-      canvas.height = Math.round(h * QUALITY);
+    resize(w, h, share = 1) {
+      quality = QUALITY * share;
+      canvas.width = Math.round(w * quality);
+      canvas.height = Math.round(h * quality);
       gl.viewport(0, 0, canvas.width, canvas.height);
     },
     draw(x, y, zoom, time) {
       gl.uniform2f(u.res, canvas.width, canvas.height);
       gl.uniform2f(u.cam, x, y);
       gl.uniform2f(u.wind, Math.cos(G.wind.a), Math.sin(G.wind.a));
-      gl.uniform1f(u.scale, 1 / zoom / QUALITY);
+      gl.uniform1f(u.scale, 1 / zoom / quality);
       gl.uniform1f(u.time, time % 3600);
       gl.uniform1f(u.danger, danger(x, y));
       gl.uniform1f(u.storm, G.weather.storm);

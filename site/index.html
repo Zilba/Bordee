@@ -5,6 +5,10 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Bordée ! Jeu de pirates</title>
   <meta name="description" content="Un océan commun à tous les joueurs : jouez avec le vent, canonnez, abordez, commercez, et prenez le navire des autres capitaines.">
+  <meta name="theme-color" content="#0e3540">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="style.css">
 </head>
@@ -13,23 +17,25 @@
   <canvas id="sea" aria-label="Vue de la mer"></canvas>
 
   <div id="hud" hidden>
-    <section class="status" aria-label="Votre navire">
+    <div id="stick" hidden aria-hidden="true"><i id="stick-knob"></i></div>
+
+    <section class="status" id="status" aria-label="Votre navire">
       <header><strong id="ship-name"></strong><span class="gold"><span id="gold"></span> or</span></header>
       <div class="line"><span>Coque</span><span id="hull-text"></span></div>
       <div class="bar"><i id="hull-bar" class="red"></i></div>
       <div class="line"><span>Voiles</span><span id="sails-text"></span></div>
       <div class="bar"><i id="sails-bar" class="pale"></i></div>
-      <div class="line"><span>Niveau</span><span id="level"></span></div>
-      <div class="bar"><i id="xp-bar"></i></div>
+      <div class="line more"><span>Niveau</span><span id="level"></span></div>
+      <div class="bar more"><i id="xp-bar"></i></div>
       <div class="line"><span>Vivres</span><span id="food"></span></div>
-      <div class="line"><span>Cale</span><span id="cargo"></span></div>
+      <div class="line more"><span>Cale</span><span id="cargo"></span></div>
       <div class="line"><span>Équipage</span><span id="crew"></span></div>
-      <canvas id="faces" class="faces" aria-hidden="true"></canvas>
-      <div class="note"><span id="losses"></span><span id="face-scale"></span></div>
+      <canvas id="faces" class="faces more" aria-hidden="true"></canvas>
+      <div class="note more"><span id="losses"></span><span id="face-scale"></span></div>
       <div id="damage" role="status"></div>
       <div id="wanted"></div>
       <div id="shield"></div>
-      <div id="online"></div>
+      <div id="online" class="more"></div>
     </section>
 
     <div class="corner">
@@ -117,7 +123,11 @@
         <div><dt><kbd>M</kbd>, molette</dt><dd>Grande carte, zoom</dd></div>
         <div><dt><kbd>C</kbd></dt><dd>Faire chanter l'équipage</dd></div>
       </dl>
-      <p class="for-touch">Gardez le doigt sur la mer pour naviguer, et tirez avec les boutons Bâbord et Tribord. Visez devant la cible, et méfiez-vous du vent de face.</p>
+      <ul class="for-touch">
+        <li><strong>Pouce gauche</strong> : glissez vers là où vous voulez aller. Le navire garde son cap, un simple appui le ralentit.</li>
+        <li><strong>Pouce droit</strong> : touchez la mer pour viser, relâchez pour tirer. Ou utilisez Bâbord et Tribord, qui visent seuls le navire le plus proche.</li>
+        <li><strong>Carte et tableau de bord</strong> : touchez-les pour les agrandir.</li>
+      </ul>
       <p>Si les coques se touchent, c'est l'abordage. Contre un autre capitaine, chacun choisit son ordre en secret. Un naufrage coûte votre navire et la moitié de votre or : près d'un port, on est à l'abri tant qu'on ne tire pas.</p>
     </div>
   </main>
@@ -134,6 +144,8 @@
       </div>
       <div class="actions">
         <button type="button" id="resume" class="main">Reprendre</button>
+        <button type="button" id="pause-song" class="for-touch">Faire chanter l'équipage</button>
+        <button type="button" id="fullscreen" hidden>Plein écran</button>
         <button type="button" id="mute" aria-pressed="false">Son activé</button>
         <button type="button" id="quit">Retour au menu</button>
       </div>
@@ -152,6 +164,7 @@
           <li><i class="cross gold-cross">×</i> La Veuve Noire</li>
           <li><i class="cross">×</i> Pirate mis à prix</li>
         </ul>
+        <div id="map-news"><h3>En ce moment</h3><p id="map-rumours"></p></div>
         <div id="captains"><h3>Capitaines en mer</h3><ol id="captain-list"></ol><p class="hint">Les cercles indiquent la zone où l'on dit les avoir vus.</p></div>
         <div id="forts"><h3>Vos ports</h3><ul id="fort-list"></ul></div>
         <div id="contract"><h3>Prime en cours</h3><p id="contract-text"></p></div>

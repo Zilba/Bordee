@@ -74,7 +74,9 @@ const Fx = {
       s.fallen.push({ x: e.lx, y: e.ly * rand(0.1, 0.7), t: G.time, a: rand(0, TAU), k: Math.floor(rand(0, 50)) });
       if (s.fallen.length > 14) s.fallen.shift();
     }
-    if (s === G.player) G.shake = Math.min(9, G.shake + 2);
+    if (s !== G.player) return;
+    G.shake = Math.min(9, G.shake + 2);
+    if (isTouch() && navigator.vibrate) navigator.vibrate(20);
   },
 
   splash(e) {

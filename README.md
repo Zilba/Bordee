@@ -15,6 +15,7 @@ On commence avec un cotre, quinze hommes et cinq canons par bord. Au nord-est, L
 - **Aborder** : quand les coques se touchent, chacun choisit son ordre. La salve bat la charge, la charge bat la garde, la garde bat la salve.
 - **Commercer** : dix ports avec leurs prix, des têtes mises à prix, des cartes au trésor.
 - **Dominer** : attaquer le convoi au trésor, prendre des ports, se venger de qui vous a coulé.
+- **Sur téléphone** : le pouce gauche tient la barre, le droit vise et tire. Le jeu fonctionne debout ou couché.
 - **Personnaliser** : pavillon, voiles, coque, figure de proue, et des matelots qui ont un nom et peuvent mourir.
 
 ![Abordage entre deux équipages](docs/abordage.jpg)

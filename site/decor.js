@@ -177,7 +177,7 @@ function drawFortLabel({ isl, x, y }) {
   const f = fortState(isl);
   if (!f) return;
   ctx.textAlign = 'center';
-  ctx.font = `bold 15px ${FONT}`;
+  ctx.font = `bold ${15 * textScale()}px ${FONT}`;
   if (f.down > 0) caption(`Fort tombé : accostez pour le prendre (${f.down} s)`, x, y - 62, '#f3c969');
   else if (f.owner) caption(f.mine ? 'Votre fort' : `Fort de ${f.owner}`, x, y - 62, f.mine ? '#b5e0a6' : '#fff');
   if (f.hull >= 1 || f.down > 0) return;

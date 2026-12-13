@@ -4,7 +4,7 @@
 const canvas = document.getElementById('sea');
 let ctx = canvas.getContext('2d'); // remplacé le temps de dessiner un navire dans une fenêtre
 const FONT = '"Trebuchet MS", "Segoe UI", system-ui, sans-serif';
-const view = { w: 0, h: 0, zoom: 1, base: 1, user: 1, dpr: 1, x: START.x, y: START.y, ox: 0, oy: 0 };
+const view = { w: 0, h: 0, zoom: 1, base: 1, user: 1, dpr: 1, quality: 1, x: START.x, y: START.y, ox: 0, oy: 0 };
 
 function newCanvas(w, h) {
   const c = document.createElement('canvas');
@@ -14,18 +14,22 @@ function newCanvas(w, h) {
 }
 const shades = newCanvas(1, 1); // nuit et lanternes
 
+const isTouch = () => document.body.classList.contains('touch');
+
 function resize() {
-  view.dpr = Math.min(2, window.devicePixelRatio || 1);
+  view.dpr = Math.min(isTouch() ? 1.5 : 2, window.devicePixelRatio || 1) * view.quality;
   view.w = window.innerWidth;
   view.h = window.innerHeight;
   canvas.width = Math.round(view.w * view.dpr);
   canvas.height = Math.round(view.h * view.dpr);
   shades.width = Math.ceil(view.w / 4);
   shades.height = Math.ceil(view.h / 4);
-  Water.resize(view.w, view.h);
+  Water.resize(view.w, view.h, view.quality);
   // Même étendue de mer visible sur tous les écrans, à peu de chose près
-  view.base = clamp(Math.max(view.w / 1300, view.h / 880), 0.5, 2.5);
+  view.base = isTouch() ? clamp(Math.sqrt((view.w * view.h) / (1300 * 880)), 0.5, 2) : clamp(Math.max(view.w / 1300, view.h / 880), 0.5, 2.5);
 }
+// Sur un petit écran la mer est vue de plus loin, mais les textes doivent rester lisibles
+const textScale = () => Math.max(1, 0.8 / view.zoom);
 window.addEventListener('resize', resize);
 resize();
 
@@ -922,11 +926,21 @@ function drawName(isl) {
 }
 
 function drawLabel(s, spied) {
+  if (s.captured || (!s.known && !spied)) return;
+  const f = textScale();
   // L'étiquette reste à l'écran quand le navire touche le bord supérieur
-  const y = Math.max(s.y - s.def.len * 0.42 - 34, view.y - view.h / 2 / view.zoom + 24);
+  const y = Math.max(s.y - s.def.len * 0.42 - 34 * f, view.y - view.h / 2 / view.zoom + 24 * f);
+  ctx.save();
+  ctx.translate(s.x, y);
+  ctx.scale(f, f);
+  ctx.translate(-s.x, -y);
+  labelAt(s, y);
+  ctx.restore();
+}
+
+function labelAt(s, y) {
   ctx.textAlign = 'center';
   if (!s.known) {
-    if (!spied) return;
     ctx.font = `15px ${FONT}`;
     caption('Observation…', s.x, y, '#fff');
     ctx.fillStyle = 'rgba(4,14,22,.7)';
@@ -935,7 +949,6 @@ function drawLabel(s, spied) {
     ctx.fillRect(s.x - 34, y + 8, 68 * s.scan, 5);
     return;
   }
-  if (s.captured) return;
   const color = s.captain ? captainColour(s.name).replace('52%', '74%') : { merchant: '#bcdcf5', pirate: '#f5a191', navy: '#a9bdf0', boss: '#f3c969' }[s.kind] || '#fff';
   ctx.font = `bold 17px ${FONT}`;
   caption(s.name, s.x, y, color);
@@ -1067,7 +1080,7 @@ function drawParticle(q) {
   const t = q.t / q.life;
   ctx.globalAlpha = 1 - t;
   if (q.type === 'text') {
-    ctx.font = `bold 21px ${FONT}`;
+    ctx.font = `bold ${21 * textScale()}px ${FONT}`;
     ctx.textAlign = 'center';
     caption(q.text, q.x, q.y, '#f3c969');
   } else if (q.type === 'smoke' || q.type === 'soot') {
@@ -1208,6 +1221,8 @@ function drawMap(target, big) {
   const size = target.width;
   const k = size / WORLD;
   const p = G.player;
+  // Plus la carte est petite à l'écran, plus les repères grossissent
+  const f = big ? clamp((size / (target.clientWidth || size)) * 0.6, 1, 2) : clamp(150 / (target.clientWidth || 180), 1, 1.8);
   c.setTransform(1, 0, 0, 1, 0, 0);
   c.fillStyle = seaGradient(c, size);
   c.fillRect(0, 0, size, size);
@@ -1227,7 +1242,7 @@ function drawMap(target, big) {
     c.restore();
   });
   c.restore();
-  const dot = (o, r, color) => { c.fillStyle = color; c.beginPath(); c.arc(o.x * k, o.y * k, r, 0, TAU); c.fill(); };
+  const dot = (o, r, color) => { c.fillStyle = color; c.beginPath(); c.arc(o.x * k, o.y * k, r * f, 0, TAU); c.fill(); };
   const cross = (o, r, color) => {
     c.strokeStyle = color;
     c.lineWidth = r * 0.55;
@@ -1255,19 +1270,21 @@ function drawMap(target, big) {
     dot(i, big ? 7 : 5, held ? STYLES.flag.options[f.flag][1] : '#b23a2a');
   });
   if (big) {
-    c.font = 'italic 21px Georgia, serif';
+    c.font = `italic ${21 * f}px Georgia, serif`;
     c.textAlign = 'center';
     ISLANDS.forEach((i) => {
+      if (f > 1.6 && i.port === undefined) return; // sur téléphone, seulement les ports
       c.fillStyle = i.port !== undefined ? '#f3d999' : '#d5dedd';
-      c.fillText(i.name, i.x * k, (i.y + i.r * 1.4) * k + 22);
+      const half = c.measureText(i.name).width / 2 + 6; // le nom reste dans le cadre
+      c.fillText(i.name, clamp(i.x * k, half, c.canvas.width - half), (i.y + i.r * 1.4) * k + 22 * f);
     });
   }
-  const mark = big ? 13 : 8;
+  const mark = (big ? 13 : 8) * f;
   if (G.contract) cross(G.contract, mark, '#ff8d6b');
   if (G.boss) cross(G.boss, mark, '#f3c969');
   G.captains.filter((o) => !o.me).forEach((o) => { // rumeurs : la zone, pas la position
     c.globalAlpha = 0.22;
-    dot(o, o.size * k, captainColour(o.name));
+    dot(o, (o.size * k) / f, captainColour(o.name));
     c.globalAlpha = 1;
     if (o.foe || o.bounty) { // vengeance et tête mise à prix : cercle net
       c.strokeStyle = o.foe ? '#ff6a4d' : '#f3c969';
@@ -1276,7 +1293,7 @@ function drawMap(target, big) {
       c.arc(o.x * k, o.y * k, Math.max(big ? 16 : 10, o.size * k), 0, TAU);
       c.stroke();
     }
-    if (big) { c.textAlign = 'center'; c.font = `bold 20px ${FONT}`; c.fillStyle = '#fff'; c.fillText(o.name, o.x * k, o.y * k + 6); }
+    if (big) { c.textAlign = 'center'; c.font = `bold ${20 * f}px ${FONT}`; c.fillStyle = '#fff'; c.fillText(o.name, o.x * k, o.y * k + 6); }
   });
   G.ships.forEach((s) => { // seulement ce qu'on aperçoit depuis la hune
     if (s !== p && s.kind !== 'boss' && dist(s, p) < sightRange() * 1.7) dot(s, s.captain ? 7 : big ? 5 : 4, s.captain ? captainColour(s.name) : s.known && outlaw(s) ? '#1a1014' : s.known && s.kind === 'navy' ? '#8fa8f0' : '#f4f1e6');
@@ -1284,7 +1301,7 @@ function drawMap(target, big) {
   c.save();
   c.translate(p.x * k, p.y * k);
   c.rotate(p.h);
-  c.scale(big ? 1.4 : 1, big ? 1.4 : 1);
+  c.scale((big ? 1.4 : 1) * f, (big ? 1.4 : 1) * f);
   c.fillStyle = '#fff';
   c.strokeStyle = '#0c1a26';
   c.lineWidth = 3;
