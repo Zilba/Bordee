@@ -1,0 +1,133 @@
+---
+# Déploie le jeu « Bordée ! » sur une Debian 12.
+# Usage : ansible-playbook -i localhost, -c local deploy/playbook.yml
+# Ne touche ni au pare-feu ni aux autres services de la machine.
+- name: Bordée
+  hosts: all
+  become: true
+  vars:
+    image: docker.io/library/caddy:2-alpine
+    uid: 10002 # compte sans privilège dans le conteneur
+    http_port: 8081
+    ocean_image: docker.io/library/node:24-alpine
+    ocean_uid: 10003
+    ocean_subnet: 10.89.77.0/24
+    ocean_ip: 10.89.77.2
+    ocean_mac: "02:42:0a:59:4d:02" # fixe : sinon Caddy cherche l'ancienne adresse après un redémarrage
+    source: "{{ playbook_dir }}/.."
+
+  tasks:
+    - name: Installer les paquets
+      ansible.builtin.apt:
+        name: [podman, rsync]
+        update_cache: true
+        cache_valid_time: 3600
+
+    - name: Créer les dossiers
+      ansible.builtin.file:
+        path: "{{ item.path }}"
+        state: directory
+        owner: "{{ item.owner }}"
+        group: "{{ item.owner }}"
+        mode: "{{ item.mode }}"
+      loop:
+        - { path: /srv/bordee/site, owner: 0, mode: "0755" }
+        - { path: /srv/bordee/server, owner: 0, mode: "0755" }
+        - { path: /srv/bordee/data, owner: "{{ ocean_uid }}", mode: "0700" } # capitaines enregistrés
+        - { path: /etc/bordee, owner: 0, mode: "0755" }
+
+    # Le serveur utilise aussi les règles du dossier site : il redémarre avec elles
+    - name: Publier les fichiers du jeu
+      ansible.builtin.command:
+        argv: [rsync, -rt, --omit-dir-times, --delete, --exclude=/index.html, "--chmod=D755,F644", --itemize-changes, "{{ source }}/{{ item }}/", "/srv/bordee/{{ item }}/"]
+      loop: [site, server]
+      register: sync
+      changed_when: sync.stdout | length > 0
+      notify: Redémarrer l'océan
+
+    # Un proxy peut garder d'anciens fichiers malgré no-cache : leur adresse change donc avec leur contenu
+    - name: Calculer l'empreinte des fichiers
+      ansible.builtin.shell: cat *.js *.css *.svg | sha256sum | cut -c1-10
+      args:
+        chdir: "{{ source }}/site"
+      register: stamp
+      changed_when: false
+
+    - name: Publier la page d'accueil
+      ansible.builtin.copy:
+        content: "{{ lookup('ansible.builtin.file', source + '/site/index.html') | regex_replace('(src|href)=\"([a-z]+\\.(?:js|css|svg))\"', '\\1=\"\\2?v=' + stamp.stdout + '\"') }}\n"
+        dest: /srv/bordee/site/index.html
+        mode: "0644"
+
+    - name: Configurer Caddy
+      ansible.builtin.template:
+        src: Caddyfile.j2
+        dest: /etc/bordee/Caddyfile
+        mode: "0644"
+      notify: Redémarrer le jeu
+
+    # Seulement si elles manquent : l'image de Caddy est partagée avec d'autres services
+    - name: Chercher les images
+      ansible.builtin.command:
+        argv: [podman, image, exists, "{{ item }}"]
+      loop: ["{{ image }}", "{{ ocean_image }}"]
+      register: present
+      changed_when: false
+      failed_when: present.rc not in [0, 1]
+
+    - name: Télécharger les images manquantes
+      ansible.builtin.command:
+        argv: [podman, pull, --quiet, "{{ item.item }}"]
+      loop: "{{ present.results }}"
+      loop_control:
+        label: "{{ item.item }}"
+      when: item.rc == 1
+      changed_when: true
+
+    - name: Chercher le réseau interne
+      ansible.builtin.command:
+        argv: [podman, network, exists, bordee]
+      register: network
+      changed_when: false
+      failed_when: network.rc not in [0, 1]
+
+    - name: Créer le réseau interne
+      ansible.builtin.command:
+        argv: [podman, network, create, --internal, --disable-dns, --subnet, "{{ ocean_subnet }}", bordee]
+      when: network.rc == 1
+      changed_when: true
+
+    - name: Installer le service du jeu
+      ansible.builtin.template:
+        src: bordee.service.j2
+        dest: /etc/systemd/system/bordee.service
+        mode: "0644"
+      notify: Redémarrer le jeu
+
+    - name: Installer le service de l'océan
+      ansible.builtin.template:
+        src: bordee-ocean.service.j2
+        dest: /etc/systemd/system/bordee-ocean.service
+        mode: "0644"
+      notify: Redémarrer l'océan
+
+    - name: Démarrer les services
+      ansible.builtin.systemd_service:
+        name: "{{ item }}"
+        enabled: true
+        state: started
+        daemon_reload: true
+      loop: [bordee-ocean, bordee]
+
+  handlers:
+    - name: Redémarrer le jeu
+      ansible.builtin.systemd_service:
+        name: bordee
+        state: restarted
+        daemon_reload: true
+
+    - name: Redémarrer l'océan
+      ansible.builtin.systemd_service:
+        name: bordee-ocean
+        state: restarted
+        daemon_reload: true

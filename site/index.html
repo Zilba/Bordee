@@ -1,0 +1,228 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Bordée ! Jeu de pirates</title>
+  <meta name="description" content="Un océan commun à tous les joueurs : jouez avec le vent, canonnez, abordez, commercez, et prenez le navire des autres capitaines.">
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <canvas id="water" aria-hidden="true"></canvas>
+  <canvas id="sea" aria-label="Vue de la mer"></canvas>
+
+  <div id="hud" hidden>
+    <section class="status" aria-label="Votre navire">
+      <header><strong id="ship-name"></strong><span class="gold"><span id="gold"></span> or</span></header>
+      <div class="line"><span>Coque</span><span id="hull-text"></span></div>
+      <div class="bar"><i id="hull-bar" class="red"></i></div>
+      <div class="line"><span>Voiles</span><span id="sails-text"></span></div>
+      <div class="bar"><i id="sails-bar" class="pale"></i></div>
+      <div class="line"><span>Niveau</span><span id="level"></span></div>
+      <div class="bar"><i id="xp-bar"></i></div>
+      <div class="line"><span>Vivres</span><span id="food"></span></div>
+      <div class="line"><span>Cale</span><span id="cargo"></span></div>
+      <div class="line"><span>Équipage</span><span id="crew"></span></div>
+      <canvas id="faces" class="faces" aria-hidden="true"></canvas>
+      <div class="note"><span id="losses"></span><span id="face-scale"></span></div>
+      <div id="damage" role="status"></div>
+      <div id="wanted"></div>
+      <div id="shield"></div>
+      <div id="online"></div>
+    </section>
+
+    <div class="corner">
+      <canvas id="map" width="360" height="360" aria-label="Carte : ports en rouge, La Veuve Noire marquée d'une croix jaune"></canvas>
+      <div class="wind">
+        <div><span id="wind-name"></span><span id="wind-speed"></span></div>
+        <canvas id="compass" width="128" height="128" aria-hidden="true"></canvas>
+      </div>
+      <div class="tools">
+        <button type="button" id="map-button">Carte <kbd>M</kbd></button>
+        <button type="button" id="song-button">Chanter <kbd>C</kbd></button>
+        <button type="button" id="pause-button">Menu</button>
+      </div>
+      <div id="rumours" hidden></div>
+    </div>
+
+    <div id="toast" role="status"></div>
+
+    <div id="speech"></div>
+
+    <div class="bottom">
+      <button type="button" id="mend" hidden aria-pressed="false"><span id="mend-text"></span> <kbd>X</kbd></button>
+      <button type="button" id="action" hidden><span id="action-text"></span> <kbd>F</kbd></button>
+      <div class="ammo" role="group" aria-label="Munitions">
+        <button type="button" data-ammo="0" title="Perce la coque"><kbd>1</kbd> Boulet</button>
+        <button type="button" data-ammo="1" title="Déchire les voiles"><kbd>2</kbd> Chaîne</button>
+        <button type="button" data-ammo="2" title="Fauche l'équipage"><kbd>3</kbd> Mitraille</button>
+        <button type="button" id="spy" aria-pressed="false"><kbd>R</kbd> Longue-vue</button>
+      </div>
+      <div class="guns">
+        <button type="button" id="fire-left" class="gun"><span>Bâbord <kbd>A</kbd></span><span class="bar"><i id="reload-left"></i></span></button>
+        <button type="button" id="fire-right" class="gun"><span>Tribord <kbd>E</kbd></span><span class="bar"><i id="reload-right"></i></span></button>
+      </div>
+    </div>
+
+    <section id="board" hidden aria-label="Abordage">
+      <div class="side">
+        <p><strong>Votre équipage</strong> <span id="mine-level"></span></p>
+        <b id="mine-count"></b>
+        <canvas id="mine-faces" class="faces" aria-hidden="true"></canvas>
+      </div>
+      <div class="orders">
+        <p id="intent" role="status"></p>
+        <div class="bar"><i id="order-time"></i></div>
+        <div class="buttons">
+          <button type="button" data-order="salve"><span><kbd>1</kbd> Salve</span><small>bat la charge</small></button>
+          <button type="button" data-order="charge"><span><kbd>2</kbd> Charge</span><small>bat les rangs serrés</small></button>
+          <button type="button" data-order="garde"><span><kbd>3</kbd> Garde</span><small>bat les mousquets</small></button>
+        </div>
+        <button type="button" id="retreat" class="plain"><kbd>F</kbd> Couper les grappins (15 % de pertes)</button>
+      </div>
+      <div class="side">
+        <p><strong id="foe-name"></strong> <span id="foe-level"></span></p>
+        <b id="foe-count"></b>
+        <canvas id="foe-faces" class="faces" aria-hidden="true"></canvas>
+        <span id="foe-order"></span>
+      </div>
+    </section>
+  </div>
+
+  <main id="menu" class="screen" tabindex="-1">
+    <div class="panel title">
+      <h1>Bordée&nbsp;!</h1>
+      <p>Un cotre, quinze hommes, cinq canons par bord, et un océan où chaque capitaine joue pour lui. Au nord-est, <strong>La Veuve Noire</strong> attend le premier qui osera.</p>
+      <form id="join">
+        <label for="name">Nom de capitaine</label>
+        <div class="actions">
+          <input id="name" type="text" maxlength="18" autocomplete="nickname" spellcheck="false" aria-describedby="sea-count">
+          <button type="submit" class="main">Rejoindre l'océan</button>
+        </div>
+        <p id="sea-count"></p>
+      </form>
+      <p id="menu-error" role="alert" hidden></p>
+      <div class="actions">
+        <button type="button" id="continue" hidden>Reprendre ma partie seul</button>
+        <button type="button" id="new"></button>
+      </div>
+      <dl class="for-keys">
+        <div><dt><kbd>Z</kbd><kbd>Q</kbd><kbd>S</kbd><kbd>D</kbd> ou flèches</dt><dd>Naviguer. Face au vent, on n'avance presque pas.</dd></div>
+        <div><dt>Clic, ou <kbd>A</kbd> <kbd>E</kbd></dt><dd>Tirer la bordée. Visez devant la cible.</dd></div>
+        <div><dt><kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd></dt><dd>Boulets, chaînes ou mitraille</dd></div>
+        <div><dt><kbd>R</kbd> ou clic droit</dt><dd>Longue-vue, à maintenir pour identifier un navire</dd></div>
+        <div><dt><kbd>F</kbd></dt><dd>Accoster, creuser, prendre un port dont le fort est tombé</dd></div>
+        <div><dt><kbd>X</kbd></dt><dd>Réparer en plein combat : feu, voie d'eau, mât. Les canons rechargent moins vite.</dd></div>
+        <div><dt><kbd>M</kbd>, molette</dt><dd>Grande carte, zoom</dd></div>
+        <div><dt><kbd>C</kbd></dt><dd>Faire chanter l'équipage</dd></div>
+      </dl>
+      <p class="for-touch">Gardez le doigt sur la mer pour naviguer, et tirez avec les boutons Bâbord et Tribord. Visez devant la cible, et méfiez-vous du vent de face.</p>
+      <p>Si les coques se touchent, c'est l'abordage. Contre un autre capitaine, chacun choisit son ordre en secret. Un naufrage coûte votre navire et la moitié de votre or : près d'un port, on est à l'abri tant qu'on ne tire pas.</p>
+    </div>
+  </main>
+
+  <div id="pause" class="screen" tabindex="-1" hidden>
+    <div class="panel small">
+      <h2 id="pause-title">Pause</h2>
+      <p id="pause-text"></p>
+      <div class="sliders">
+        <label>Musique <input type="range" id="volume-musique" min="0" max="100"></label>
+        <label>Voix et chants <input type="range" id="volume-voix" min="0" max="100"></label>
+        <label>Effets <input type="range" id="volume-effets" min="0" max="100"></label>
+        <label>Mer et vent <input type="range" id="volume-ambiance" min="0" max="100"></label>
+      </div>
+      <div class="actions">
+        <button type="button" id="resume" class="main">Reprendre</button>
+        <button type="button" id="mute" aria-pressed="false">Son activé</button>
+        <button type="button" id="quit">Retour au menu</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="chart" class="screen" tabindex="-1" hidden>
+    <div class="panel chart">
+      <canvas id="big-map" width="1200" height="1200" aria-label="Grande carte"></canvas>
+      <div class="legend">
+        <h2>Carte</h2>
+        <ul class="keys">
+          <li><i class="port-dot"></i> Port</li>
+          <li><i class="port-dot held"></i> Port conquis, à la couleur de son maître</li>
+          <li><i class="route"></i> Convoi au trésor</li>
+          <li><i class="cross gold-cross">×</i> La Veuve Noire</li>
+          <li><i class="cross">×</i> Pirate mis à prix</li>
+        </ul>
+        <div id="captains"><h3>Capitaines en mer</h3><ol id="captain-list"></ol><p class="hint">Les cercles indiquent la zone où l'on dit les avoir vus.</p></div>
+        <div id="forts"><h3>Vos ports</h3><ul id="fort-list"></ul></div>
+        <div id="contract"><h3>Prime en cours</h3><p id="contract-text"></p></div>
+        <div id="treasure"><h3>Carte au trésor</h3><canvas id="treasure-map" width="360" height="360" aria-label="Croquis de l'île au trésor"></canvas><p id="treasure-text"></p></div>
+        <button type="button" id="close-map" class="main">Fermer</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="prize" class="screen" tabindex="-1" hidden>
+    <div class="panel medium">
+      <h2 id="prize-title"></h2>
+      <ul id="prize-loot" class="loot"></ul>
+      <h3>Que faire du navire ?</h3>
+      <div class="choices">
+        <div><button type="button" id="prize-keep">Le garder</button><p id="keep-text"></p></div>
+        <div><button type="button" id="prize-sell">Le vendre</button><p id="sell-text"></p></div>
+        <div><button type="button" id="prize-sink">Le couler</button><p>Rien à gagner, mais aucun homme à détacher.</p></div>
+      </div>
+      <p id="prize-timer"></p>
+    </div>
+  </div>
+
+  <div id="port" class="screen" tabindex="-1" hidden>
+    <div class="panel wide">
+      <header class="port-head"><h2 id="port-name"></h2><span id="port-gold" class="gold"></span></header>
+      <p id="port-owner"></p>
+      <p id="news" hidden></p>
+      <div class="tabs" role="group" aria-label="Lieux">
+        <button type="button" data-tab="yard">Chantier</button>
+        <button type="button" data-tab="crew">Équipage</button>
+        <button type="button" data-tab="market">Marché</button>
+        <button type="button" data-tab="tavern">Taverne</button>
+        <button type="button" data-tab="style">Décor</button>
+      </div>
+      <form id="christen" hidden>
+        <label for="vessel">Nom du navire</label>
+        <input id="vessel" type="text" maxlength="18" autocomplete="off" spellcheck="false">
+        <button type="submit">Baptiser</button>
+      </form>
+      <ul id="offers"></ul>
+      <div class="actions"><button type="button" id="leave" class="main">Reprendre la mer</button></div>
+    </div>
+  </div>
+
+  <div id="over" class="screen" tabindex="-1" hidden>
+    <div class="panel small">
+      <h2 id="over-title"></h2>
+      <p id="over-text"></p>
+      <p id="over-stats"></p>
+      <div class="actions"><button type="button" id="over-button" class="main"></button></div>
+    </div>
+  </div>
+
+  <div id="wait" class="screen" tabindex="-1" hidden>
+    <div class="panel small">
+      <p id="wait-text" role="status"></p>
+      <div class="actions"><button type="button" id="give-up">Retour au menu</button></div>
+    </div>
+  </div>
+
+  <script src="data.js"></script>
+  <script src="rules.js"></script>
+  <script src="sound.js"></script>
+  <script src="music.js"></script>
+  <script src="world.js"></script>
+  <script src="net.js"></script>
+  <script src="water.js"></script>
+  <script src="draw.js"></script>
+  <script src="decor.js"></script>
+  <script src="battle.js"></script>
+  <script src="main.js"></script>
+</body>
+</html>

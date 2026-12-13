@@ -1,0 +1,30 @@
+# Géré par Ansible
+# HTTP seul : le proxy inverse, en façade, gère les certificats et la redirection HTTPS.
+{
+	admin off
+	auto_https off
+	servers {
+		# L'adresse du joueur est transmise par le proxy inverse du réseau local
+		trusted_proxies static private_ranges
+	}
+}
+
+:8080 {
+	root * /site
+	encode zstd gzip
+	header {
+		Content-Security-Policy "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+		X-Content-Type-Options nosniff
+		Referrer-Policy strict-origin-when-cross-origin
+		Permissions-Policy "camera=(), microphone=(), geolocation=()"
+		# Les noms de fichiers ne changent pas : le navigateur revalide, pour ne pas mélanger deux versions
+		Cache-Control no-cache
+		-Server
+	}
+	# L'océan commun
+	@ocean path /ws /status
+	reverse_proxy @ocean {{ ocean_ip }}:9000 {
+		header_up X-Real-IP {client_ip}
+	}
+	file_server
+}

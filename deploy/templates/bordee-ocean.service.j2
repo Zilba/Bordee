@@ -1,0 +1,25 @@
+# Géré par Ansible
+[Unit]
+Description=Bordée, serveur de l'océan commun (Node dans Podman)
+Wants=network-online.target
+After=network-online.target nftables.service
+
+[Service]
+ExecStartPre=-/usr/bin/podman rm -f bordee-ocean
+# Réseau interne : seul Caddy peut joindre ce conteneur, qui n'a pas accès à Internet
+ExecStart=/usr/bin/podman run --name bordee-ocean --rm --pull=never \
+  --user {{ ocean_uid }}:{{ ocean_uid }} --cap-drop=all \
+  --security-opt=no-new-privileges --read-only --tmpfs /tmp \
+  --memory=384m --pids-limit=50 \
+  --network bordee:ip={{ ocean_ip }},mac={{ ocean_mac }} \
+  --env SITE=/site --env DATA=/data \
+  --volume /srv/bordee/server:/server:ro \
+  --volume /srv/bordee/site:/site:ro \
+  --volume /srv/bordee/data:/data \
+  {{ ocean_image }} node /server/server.js
+ExecStop=/usr/bin/podman stop -t 10 bordee-ocean
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
